@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Editor de Diagramas de Flujo</title>
+<style>
+  :root{
+    --bg:#f1f5f9; --panel:#ffffff; --border:#e2e8f0; --text:#0f172a;
+    --muted:#64748b; --primary:#2563eb; --primary-d:#1d4ed8; --danger:#dc2626;
+    --shadow:0 1px 3px rgba(15,23,42,.08),0 1px 2px rgba(15,23,42,.06);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--text);background:var(--bg);display:flex;flex-direction:column;height:100vh;overflow:hidden;
+  }
+
+  /* ---------- Header / Toolbar ---------- */
+  header{
+    display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+    padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--border);box-shadow:var(--shadow);z-index:5;
+  }
+  .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px;white-space:nowrap}
+  .brand .logo{width:24px;height:24px;color:var(--primary)}
+  .toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .group{display:flex;align-items:center;gap:4px;padding:0 8px;border-right:1px solid var(--border)}
+  .group:last-child{border-right:none}
+  .group-label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-right:2px}
+
+  button.btn{
+    display:inline-flex;align-items:center;gap:6px;cursor:pointer;border:1px solid var(--border);
+    background:#fff;color:var(--text);padding:7px 10px;border-radius:8px;font-size:13px;font-weight:500;
+    transition:background .12s,border-color .12s,box-shadow .12s;white-space:nowrap;
+  }
+  button.btn:hover{background:#f8fafc;border-color:#cbd5e1}
+  button.btn:active{background:#f1f5f9}
+  button.btn svg{width:16px;height:16px}
+  button.btn.icon{padding:7px}
+  button.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  button.btn.primary:hover{background:var(--primary-d)}
+  button.btn.danger{color:var(--danger);border-color:#fecaca}
+  button.btn.danger:hover{background:#fef2f2}
+  button.btn:disabled{opacity:.45;cursor:not-allowed}
+  button.btn.active{background:#eff6ff;border-color:var(--primary);color:var(--primary)}
+
+  /* Shape palette buttons */
+  .shape-btn{flex-direction:column;gap:4px;width:64px;padding:7px 4px;font-size:11px;line-height:1.1}
+  .shape-btn svg{width:30px;height:22px}
+
+  /* ---------- Layout ---------- */
+  .workspace{flex:1;display:flex;min-height:0}
+  .canvas-wrap{flex:1;position:relative;min-width:0}
+  #canvas{width:100%;height:100%;display:block;background:#fafbfc;cursor:default;touch-action:none}
+  #canvas.panning{cursor:grabbing}
+
+  .empty-hint{
+    position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:10px;color:#94a3b8;pointer-events:none;text-align:center;padding:20px;
+  }
+  .empty-hint svg{width:54px;height:54px;opacity:.5}
+  .empty-hint b{color:#64748b;font-size:16px}
+  .empty-hint span{font-size:13px;max-width:360px}
+
+  /* ---------- Side panel ---------- */
+  aside{
+    width:248px;background:var(--panel);border-left:1px solid var(--border);
+    padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;
+  }
+  aside h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0}
+  #panel-body{display:flex;flex-direction:column;gap:12px}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label{font-size:12px;font-weight:600;color:var(--muted)}
+  .field input[type=text],.field textarea{
+    width:100%;border:1px solid var(--border);border-radius:8px;padding:8px;font:inherit;font-size:13px;resize:vertical;
+  }
+  .field input:focus,.field textarea:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+  .color-row{display:flex;gap:10px}
+  .color-row .field{flex:1}
+  input[type=color]{width:100%;height:34px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;padding:2px}
+  .hint{color:var(--muted);font-size:13px;line-height:1.5}
+  .badge{display:inline-block;background:#eff6ff;color:var(--primary);font-size:11px;font-weight:600;padding:3px 8px;border-radius:20px;align-self:flex-start}
+
+  .help-card{background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px;font-size:12.5px;color:var(--muted);line-height:1.6}
+  .help-card b{color:var(--text)}
+  .help-card kbd{background:#fff;border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;padding:1px 5px;font-size:11px;font-family:inherit;color:var(--text)}
+
+  /* ---------- SVG diagram elements ---------- */
+  .node{cursor:move}
+  .node .shape{transition:stroke-width .1s,filter .1s}
+  .node.selected .shape{filter:drop-shadow(0 0 0 #2563eb);stroke-width:3}
+  .node.drop-target .shape{stroke:var(--primary)!important;stroke-width:3}
+  .label{font-size:14px;fill:#0f172a;font-family:inherit;pointer-events:none;user-select:none}
+
+  .port{fill:var(--primary);stroke:#fff;stroke-width:1.5;opacity:0;cursor:crosshair;transition:opacity .12s,r .1s}
+  .node:hover .port,.node.selected .port{opacity:1}
+  .port:hover{r:8}
+
+  .edge-line{stroke:#475569;stroke-width:2;fill:none}
+  .edge-hit{stroke:transparent;stroke-width:14;fill:none;cursor:pointer}
+  .edge.selected .edge-line{stroke:var(--primary);stroke-width:2.5}
+  .edge-label{font-size:12px;fill:#0f172a;font-family:inherit;pointer-events:none;user-select:none}
+  .edge-label-bg{fill:#fff;stroke:var(--border)}
+  .temp-edge{stroke:var(--primary);stroke-width:2;stroke-dasharray:5 4;fill:none;pointer-events:none}
+
+  /* Inline text editor overlay */
+  .inline-editor{
+    position:fixed;z-index:50;border:2px solid var(--primary);border-radius:6px;
+    text-align:center;font-family:inherit;padding:4px;resize:none;overflow:hidden;
+    box-shadow:0 4px 14px rgba(15,23,42,.18);outline:none;background:#fff;color:var(--text);
+  }
+
+  /* Status toast */
+  #status{
+    position:fixed;bottom:18px;left:50%;transform:translateX(-50%) translateY(20px);
+    background:#0f172a;color:#fff;padding:9px 16px;border-radius:20px;font-size:13px;
+    opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:60;
+  }
+  #status.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  /* Zoom indicator */
+  .zoom-box{position:absolute;bottom:14px;left:14px;display:flex;align-items:center;gap:4px;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);padding:4px}
+  .zoom-box span{font-size:12px;color:var(--muted);min-width:42px;text-align:center}
+
+  @media (max-width:880px){ aside{display:none} .group-label{display:none} }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="6" height="4" rx="1"></rect><rect x="15" y="9" width="6" height="4" rx="1"></rect>
+      <rect x="9" y="17" width="6" height="4" rx="1"></rect><path d="M6 7v4a2 2 0 0 0 2 2h4"></path><path d="M18 13v2a2 2 0 0 1-2 2h-1"></path>
+    </svg>
+    Diagramas de Flujo
+  </div>
+
+  <div class="toolbar">
+    <div class="group">
+      <span class="group-label">Formas</span>
+      <button class="btn shape-btn" data-shape="terminator" title="Inicio / Fin">
+        <svg viewBox="0 0 40 24"><rect x="2" y="3" width="36" height="18" rx="9" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/></svg>Inicio/Fin
+      </button>
+      <button class="btn shape-btn" data-shape="process" title="Proceso">
+        <svg viewBox="0 0 40 24"><rect x="3" y="3" width="34" height="18" rx="3" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/></svg>Proceso
+      </button>
+      <button class="btn shape-btn" data-shape="decision" title="Decisión">
+        <svg viewBox="0 0 40 24"><polygon points="20,2 38,12 20,22 2,12" fill="#fef9c3" stroke="#ca8a04" stroke-width="2"/></svg>Decisión
+      </button>
+      <button class="btn shape-btn" data-shape="io" title="Entrada / Salida">
+        <svg viewBox="0 0 40 24"><polygon points="9,3 38,3 31,21 2,21" fill="#fae8ff" stroke="#a21caf" stroke-width="2"/></svg>Datos
+      </button>
+      <button class="btn shape-btn" data-shape="document" title="Documento">
+        <svg viewBox="0 0 40 24"><path d="M3,3 H37 V17 q-8.5,6 -17,0 q-8.5,-6 -17,0 Z" fill="#ffe4e6" stroke="#e11d48" stroke-width="2"/></svg>Documento
+      </button>
+    </div>
+
+    <div class="group">
+      <span class="group-label">Editar</span>
+      <button class="btn icon" id="btn-undo" title="Deshacer (Ctrl+Z)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-1"/></svg>
+      </button>
+      <button class="btn icon" id="btn-redo" title="Rehacer (Ctrl+Y)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h1"/></svg>
+      </button>
+      <button class="btn icon" id="btn-delete" title="Eliminar selección (Supr)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+      </button>
+      <button class="btn active" id="btn-snap" title="Ajustar a la cuadrícula">Cuadrícula</button>
+    </div>
+
+    <div class="group">
+      <span class="group-label">Archivo</span>
+      <button class="btn" id="btn-export-png">PNG</button>
+      <button class="btn" id="btn-export-svg">SVG</button>
+      <button class="btn" id="btn-export-json">Guardar</button>
+      <button class="btn" id="btn-import-json">Abrir</button>
+      <button class="btn danger" id="btn-clear">Limpiar</button>
+    </div>
+  </div>
+</header>
+
+<div class="workspace">
+  <div class="canvas-wrap">
+    <svg id="canvas">
+      <defs>
+        <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+          <path d="M20 0 H0 V20" fill="none" stroke="#e9eef5" stroke-width="1"/>
+        </pattern>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+        </marker>
+      </defs>
+      <rect id="grid-bg" x="0" y="0" width="100%" height="100%" fill="url(#grid)"/>
+      <g id="viewport">
+        <g id="edges-layer"></g>
+        <g id="nodes-layer"></g>
+        <g id="overlay-layer"></g>
+      </g>
+    </svg>
+
+    <div class="empty-hint" id="empty-hint">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="6" height="4" rx="1"></rect><rect x="15" y="17" width="6" height="4" rx="1"></rect>
+        <path d="M6 7v6a2 2 0 0 0 2 2h7"></path>
+      </svg>
+      <b>Empieza tu diagrama</b>
+      <span>Haz clic en una <b>forma</b> de la barra superior para añadirla. Arrastra los nodos para moverlos y conéctalos desde los puntos azules de sus bordes.</span>
+    </div>
+
+    <div class="zoom-box">
+      <button class="btn icon" id="btn-zoom-out" title="Alejar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+      <span id="zoom-label">100%</span>
+      <button class="btn icon" id="btn-zoom-in" title="Acercar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="btn icon" id="btn-zoom-fit" title="Ajustar a la pantalla"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/></svg></button>
+    </div>
+  </div>
+
+  <aside>
+    <h2>Propiedades</h2>
+    <div id="panel-body"></div>
+    <div class="help-card">
+      <b>Cómo usar</b><br>
+      • <b>Añadir:</b> clic en una forma.<br>
+      • <b>Mover:</b> arrastra el nodo.<br>
+      • <b>Conectar:</b> arrastra desde un punto azul del borde hasta otro nodo.<br>
+      • <b>Editar texto:</b> doble clic en un nodo (o en una flecha para su etiqueta).<br>
+      • <b>Mover lienzo:</b> arrastra el fondo. <b>Zoom:</b> rueda del ratón.<br>
+      • <kbd>Supr</kbd> elimina, <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace.
+    </div>
+  </aside>
+</div>
+
+<div id="status"></div>
+<input type="file" id="file-input" accept="application/json,.json" style="display:none">
+
+<script>
+(function(){
+  "use strict";
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const GRID = 20;
+  const LS_KEY = "flowchart-data-v1";
+
+  const $ = s => document.querySelector(s);
+  const svg = $("#canvas");
+  const viewport = $("#viewport");
+  const edgesLayer = $("#edges-layer");
+  const nodesLayer = $("#nodes-layer");
+  const overlayLayer = $("#overlay-layer");
+  const gridPattern = $("#grid");
+
+  // ---- Shape catalogue ----
+  const SHAPES = {
+    terminator:{ dw:150, dh:60,  fill:"#dbeafe", stroke:"#2563eb", text:"Inicio" },
+    process:   { dw:160, dh:72,  fill:"#dcfce7", stroke:"#16a34a", text:"Proceso" },
+    decision:  { dw:170, dh:104, fill:"#fef9c3", stroke:"#ca8a04", text:"¿Condición?" },
+    io:        { dw:170, dh:72,  fill:"#fae8ff", stroke:"#a21caf", text:"Entrada / Salida" },
+    document:  { dw:165, dh:84,  fill:"#ffe4e6", stroke:"#e11d48", text:"Documento" },
+  };
+
+  // ---- State ----
+  let state = { nodes:[], edges:[] };
+  let selected = null;            // {kind:'node'|'edge', id}
+  let op = null;                  // current pointer operation
+  let tempLine = null;
+  let panelSnapshot = null;
+  let snapEnabled = true;
+  let panX = 60, panY = 60, zoom = 1;
+  let undoStack = [], redoStack = [];
+  let saveTimer = null;
+
+  // ---- Helpers ----
+  function el(tag, attrs, children){
+    const e = document.createElementNS(SVGNS, tag);
+    if(attrs) for(const k in attrs){ if(attrs[k]!=null) e.setAttribute(k, attrs[k]); }
+    if(children!=null){
+      for(const c of [].concat(children)){
+        if(c==null) continue;
+        e.appendChild(typeof c==="object" ? c : document.createTextNode(String(c)));
+      }
+    }
+    return e;
+  }
+  const uid = () => "id" + Math.random().toString(36).slice(2,9);
+  const clamp = (v,a,b) => Math.max(a, Math.min(b,v));
+  const nodeById = id => state.nodes.find(n => n.id===id);
+  const edgeById = id => state.edges.find(e => e.id===id);
+  const center = n => ({ x:n.x + n.w/2, y:n.y + n.h/2 });
+  const snap = v => snapEnabled ? Math.round(v/GRID)*GRID : Math.round(v);
+  const escHtml = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const svgRect = () => svg.getBoundingClientRect();
+
+  function toWorld(cx, cy){
+    const r = svgRect();
+    return { x:(cx - r.left - panX)/zoom, y:(cy - r.top - panY)/zoom };
+  }
+
+  // ---- Geometry: where an edge meets a node's border ----
+  function borderPoint(n, tx, ty){
+    const c = center(n);
+    let dx = tx - c.x, dy = ty - c.y;
+    if(dx===0 && dy===0) return c;
+    const hw = n.w/2, hh = n.h/2;
+    if(n.type==="decision"){
+      const t = 1/(Math.abs(dx)/hw + Math.abs(dy)/hh);
+      return { x:c.x + dx*t, y:c.y + dy*t };
+    }
+    const s = Math.min(hw/Math.abs(dx||1e-6), hh/Math.abs(dy||1e-6));
+    return { x:c.x + dx*s, y:c.y + dy*s };
+  }
+
+  // ---- Text wrapping into <tspan> lines ----
+  function wrapText(text, maxW, fontSize){
+    const maxChars = Math.max(5, Math.floor(maxW/(fontSize*0.56)));
+    const words = String(text||"").split(/\s+/).filter(Boolean);
+    const lines = []; let cur = "";
+    for(let w of words){
+      while(w.length > maxChars){
+        if(cur){ lines.push(cur); cur=""; }
+        lines.push(w.slice(0, maxChars)); w = w.slice(maxChars);
+      }
+      if(!cur) cur = w;
+      else if((cur+" "+w).length <= maxChars) cur += " " + w;
+      else { lines.push(cur); cur = w; }
+    }
+    if(cur) lines.push(cur);
+    return lines.length ? lines : [""];
+  }
+
+  // ---- Build SVG elements ----
+  function shapeElement(n){
+    const W = n.w, H = n.h;
+    const common = { "class":"shape", fill:n.fill, stroke:n.stroke, "stroke-width":2 };
+    switch(n.type){
+      case "terminator":
+        return el("rect", Object.assign({}, common, {x:0,y:0,width:W,height:H,rx:H/2,ry:H/2}));
+      case "process":
+        return el("rect", Object.assign({}, common, {x:0,y:0,width:W,height:H,rx:8,ry:8}));
+      case "decision":
+        return el("polygon", Object.assign({}, common, {points:`${W/2},0 ${W},${H/2} ${W/2},${H} 0,${H/2}`}));
+      case "io": {
+        const o = Math.min(24, W*0.16);
+        return el("polygon", Object.assign({}, common, {points:`${o},0 ${W},0 ${W-o},${H} 0,${H}`}));
+      }
+      case "document": {
+        const c = H*0.16;
+        const d = `M0,0 H${W} V${H-c} q ${-W*0.25} ${c*1.8} ${-W*0.5} 0 q ${-W*0.25} ${-c*1.8} ${-W*0.5} 0 Z`;
+        return el("path", Object.assign({}, common, {d}));
+      }
+      default:
+        return el("rect", Object.assign({}, common, {x:0,y:0,width:W,height:H,rx:6}));
+    }
+  }
+
+  function textElement(n){
+    const t = el("text", { "class":"label", "text-anchor":"middle" });
+    const lines = wrapText(n.text, n.w - 24, 14);
+    const lh = 18;
+    const startY = n.h/2 - (lines.length-1)*lh/2;
+    lines.forEach((ln, i) => {
+      t.appendChild(el("tspan", { x:n.w/2, y:startY + i*lh, "dominant-baseline":"middle" }, ln));
+    });
+    return t;
+  }
+
+  function nodeGroup(n, opts){
+    opts = opts || {};
+    const isSel = selected && selected.kind==="node" && selected.id===n.id;
+    const g = el("g", { "class":"node"+(isSel?" selected":""), transform:`translate(${n.x},${n.y})` });
+    g.dataset.id = n.id;
+    g.appendChild(shapeElement(n));
+    g.appendChild(textElement(n));
+    if(!opts.forExport){
+      const ports = [[n.w/2,0],[n.w,n.h/2],[n.w/2,n.h],[0,n.h/2]];
+      for(const [px,py] of ports){
+        const p = el("circle", { "class":"port", cx:px, cy:py, r:6 });
+        p.dataset.port = "1";
+        g.appendChild(p);
+      }
+    }
+    return g;
+  }
+
+  function edgeGroup(e, opts){
+    opts = opts || {};
+    const a = nodeById(e.from), b = nodeById(e.to);
+    if(!a || !b) return null;
+    const ca = center(a), cb = center(b);
+    const p1 = borderPoint(a, cb.x, cb.y);
+    const p2 = borderPoint(b, ca.x, ca.y);
+    const d = `M${p1.x},${p1.y} L${p2.x},${p2.y}`;
+    const isSel = selected && selected.kind==="edge" && selected.id===e.id;
+    const g = el("g", { "class":"edge"+(isSel?" selected":"") });
+    g.dataset.id = e.id;
+    if(!opts.forExport) g.appendChild(el("path", { "class":"edge-hit", d }));
+    g.appendChild(el("path", { "class":"edge-line", d, "marker-end":"url(#arrow)" }));
+    if(e.label){
+      const mx = (p1.x+p2.x)/2, my = (p1.y+p2.y)/2;
+      const w = e.label.length*6.6 + 12;
+      g.appendChild(el("rect", { "class":"edge-label-bg", x:mx-w/2, y:my-11, width:w, height:22, rx:4 }));
+      g.appendChild(el("text", { "class":"edge-label", x:mx, y:my, "text-anchor":"middle", "dominant-baseline":"middle" }, e.label));
+    }
+    return g;
+  }
+
+  // ---- Rendering ----
+  function drawCanvas(){
+    edgesLayer.replaceChildren();
+    nodesLayer.replaceChildren();
+    for(const e of state.edges){ const g = edgeGroup(e); if(g) edgesLayer.appendChild(g); }
+    for(const n of state.nodes) nodesLayer.appendChild(nodeGroup(n));
+    $("#empty-hint").style.display = state.nodes.length ? "none" : "flex";
+  }
+
+  function render(){ drawCanvas(); updatePanel(); updateButtons(); scheduleSave(); }
+
+  function updateViewport(){
+    viewport.setAttribute("transform", `translate(${panX} ${panY}) scale(${zoom})`);
+    gridPattern.setAttribute("patternTransform", `translate(${panX} ${panY}) scale(${zoom})`);
+    $("#zoom-label").textContent = Math.round(zoom*100) + "%";
+  }
+
+  function updateButtons(){
+    $("#btn-undo").disabled = undoStack.length===0;
+    $("#btn-redo").disabled = redoStack.length===0;
+    $("#btn-delete").disabled = !selected;
+  }
+
+  // ---- History ----
+  const serialize = () => JSON.stringify({ nodes:state.nodes, edges:state.edges });
+  function deserialize(str){
+    const o = typeof str==="string" ? JSON.parse(str) : str;
+    state.nodes = (o.nodes||[]).map(n => {
+      const def = SHAPES[n.type] || SHAPES.process;
+      return { id:n.id||uid(), type:n.type||"process", x:+n.x||0, y:+n.y||0,
+               w:+n.w||def.dw, h:+n.h||def.dh, text:n.text||"", fill:n.fill||def.fill, stroke:n.stroke||def.stroke };
+    });
+    const ids = new Set(state.nodes.map(n=>n.id));
+    state.edges = (o.edges||[]).filter(e => ids.has(e.from) && ids.has(e.to))
+      .map(e => ({ id:e.id||uid(), from:e.from, to:e.to, label:e.label||"" }));
+  }
+  function pushUndo(snapshot){ undoStack.push(snapshot); if(undoStack.length>120) undoStack.shift(); redoStack.length = 0; }
+  function commit(snapshot){ pushUndo(snapshot); render(); }
+  function undo(){ if(!undoStack.length) return; redoStack.push(serialize()); deserialize(undoStack.pop()); selected = null; render(); }
+  function redo(){ if(!redoStack.length) return; undoStack.push(serialize()); deserialize(redoStack.pop()); selected = null; render(); }
+
+  // ---- Persistence ----
+  function scheduleSave(){ clearTimeout(saveTimer); saveTimer = setTimeout(() => { try{ localStorage.setItem(LS_KEY, serialize()); }catch(e){} }, 400); }
+  function saveNow(){ try{ localStorage.setItem(LS_KEY, serialize()); showStatus("Diagrama guardado"); }catch(e){ showStatus("No se pudo guardar"); } }
+
+  // ---- Node operations ----
+  function addNode(type){
+    const def = SHAPES[type]; if(!def) return;
+    const r = svgRect();
+    const c = toWorld(r.left + r.width/2, r.top + r.height/2);
+    const snapshot = serialize();
+    const n = {
+      id:uid(), type,
+      x:snap(c.x - def.dw/2 + (Math.random()*40-20)),
+      y:snap(c.y - def.dh/2 + (Math.random()*40-20)),
+      w:def.dw, h:def.dh, text:def.text, fill:def.fill, stroke:def.stroke
+    };
+    state.nodes.push(n);
+    selected = { kind:"node", id:n.id };
+    commit(snapshot);
+  }
+
+  function deleteSelected(){
+    if(!selected) return;
+    const snapshot = serialize();
+    if(selected.kind==="node"){
+      state.nodes = state.nodes.filter(n => n.id!==selected.id);
+      state.edges = state.edges.filter(e => e.from!==selected.id && e.to!==selected.id);
+    } else {
+      state.edges = state.edges.filter(e => e.id!==selected.id);
+    }
+    selected = null;
+    commit(snapshot);
+  }
+
+  function nodeAt(x, y){
+    for(let i=state.nodes.length-1; i>=0; i--){
+      const n = state.nodes[i];
+      if(x>=n.x && x<=n.x+n.w && y>=n.y && y<=n.y+n.h) return n;
+    }
+    return null;
+  }
+
+  // ---- Inline text editing ----
+  function startEditNode(n){
+    const r = svgRect();
+    const ta = document.createElement("textarea");
+    ta.className = "inline-editor";
+    ta.value = n.text || "";
+    Object.assign(ta.style, {
+      left:(r.left + panX + n.x*zoom) + "px",
+      top:(r.top + panY + n.y*zoom) + "px",
+      width:(n.w*zoom) + "px",
+      height:(n.h*zoom) + "px",
+      fontSize:(14*zoom) + "px"
+    });
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    let done = false;
+    const finish = save => {
+      if(done) return; done = true;
+      if(save && ta.value !== (n.text||"")){
+        const snapshot = serialize();
+        n.text = ta.value;
+        pushUndo(snapshot);
+      }
+      ta.remove();
+      render();
+    };
+    ta.addEventListener("blur", () => finish(true));
+    ta.addEventListener("keydown", ev => {
+      if(ev.key==="Enter" && !ev.shiftKey){ ev.preventDefault(); finish(true); }
+      else if(ev.key==="Escape"){ ev.preventDefault(); finish(false); }
+    });
+  }
+
+  function editEdgeLabel(e){
+    const v = prompt("Etiqueta de la conexión (p. ej. Sí / No):", e.label || "");
+    if(v===null) return;
+    const snapshot = serialize();
+    e.label = v.trim();
+    commit(snapshot);
+  }
+
+  // ---- Pointer interaction ----
+  svg.addEventListener("pointerdown", ev => {
+    if(ev.button!==0) return;
+    const target = ev.target;
+    const portEl = target.closest ? target.closest(".port") : null;
+    const nodeEl = target.closest ? target.closest(".node") : null;
+    const edgeEl = target.closest ? target.closest(".edge") : null;
+    const w = toWorld(ev.clientX, ev.clientY);
+
+    if(portEl && nodeEl){
+      // Start a connection
+      op = { type:"connect", from:nodeEl.dataset.id, x2:w.x, y2:w.y };
+      tempLine = el("path", { "class":"temp-edge", "marker-end":"url(#arrow)" });
+      overlayLayer.appendChild(tempLine);
+      updateTemp();
+      return;
+    }
+    if(nodeEl){
+      const n = nodeById(nodeEl.dataset.id);
+      selected = { kind:"node", id:n.id };
+      op = { type:"move", id:n.id, sx:w.x, sy:w.y, ox:n.x, oy:n.y, snapshot:serialize(), moved:false };
+      render();
+      return;
+    }
+    if(edgeEl){
+      selected = { kind:"edge", id:edgeEl.dataset.id };
+      render();
+      return;
+    }
+    // Empty area -> pan + deselect
+    op = { type:"pan", cx:ev.clientX, cy:ev.clientY, px:panX, py:panY };
+    svg.classList.add("panning");
+    if(selected){ selected = null; render(); }
+  });
+
+  window.addEventListener("pointermove", ev => {
+    if(!op) return;
+    const w = toWorld(ev.clientX, ev.clientY);
+    if(op.type==="move"){
+      const n = nodeById(op.id); if(!n) return;
+      n.x = snap(op.ox + (w.x - op.sx));
+      n.y = snap(op.oy + (w.y - op.sy));
+      op.moved = true;
+      drawCanvas();
+    } else if(op.type==="connect"){
+      op.x2 = w.x; op.y2 = w.y;
+      updateTemp();
+      const t = nodeAt(w.x, w.y);
+      highlightDrop(t && t.id!==op.from ? t.id : null);
+    } else if(op.type==="pan"){
+      panX = op.px + (ev.clientX - op.cx);
+      panY = op.py + (ev.clientY - op.cy);
+      updateViewport();
+    }
+  });
+
+  window.addEventListener("pointerup", ev => {
+    if(!op) return;
+    if(op.type==="connect"){
+      const w = toWorld(ev.clientX, ev.clientY);
+      const t = nodeAt(w.x, w.y);
+      if(t && t.id!==op.from){
+        const snapshot = serialize();
+        state.edges.push({ id:uid(), from:op.from, to:t.id, label:"" });
+        pushUndo(snapshot);
+      }
+      overlayLayer.replaceChildren();
+      tempLine = null;
+      highlightDrop(null);
+      render();
+    } else if(op.type==="move"){
+      if(op.moved) pushUndo(op.snapshot);
+      render();
+    } else if(op.type==="pan"){
+      svg.classList.remove("panning");
+    }
+    op = null;
+  });
+
+  function updateTemp(){
+    if(!tempLine) return;
+    const a = nodeById(op.from);
+    const p1 = borderPoint(a, op.x2, op.y2);
+    tempLine.setAttribute("d", `M${p1.x},${p1.y} L${op.x2},${op.y2}`);
+  }
+
+  function highlightDrop(id){
+    nodesLayer.querySelectorAll(".node.drop-target").forEach(g => g.classList.remove("drop-target"));
+    if(id){ const g = nodesLayer.querySelector(`.node[data-id="${id}"]`); if(g) g.classList.add("drop-target"); }
+  }
+
+  svg.addEventListener("dblclick", ev => {
+    const nodeEl = ev.target.closest ? ev.target.closest(".node") : null;
+    if(nodeEl){ startEditNode(nodeById(nodeEl.dataset.id)); return; }
+    const edgeEl = ev.target.closest ? ev.target.closest(".edge") : null;
+    if(edgeEl){ editEdgeLabel(edgeById(edgeEl.dataset.id)); }
+  });
+
+  // ---- Zoom (wheel) ----
+  svg.addEventListener("wheel", ev => {
+    ev.preventDefault();
+    const r = svgRect();
+    const cx = ev.clientX - r.left, cy = ev.clientY - r.top;
+    const factor = ev.deltaY < 0 ? 1.12 : 1/1.12;
+    const newZoom = clamp(zoom*factor, 0.2, 3);
+    const wx = (cx - panX)/zoom, wy = (cy - panY)/zoom;
+    panX = cx - wx*newZoom; panY = cy - wy*newZoom;
+    zoom = newZoom;
+    updateViewport();
+  }, { passive:false });
+
+  function zoomBy(factor){
+    const r = svgRect(); const cx = r.width/2, cy = r.height/2;
+    const newZoom = clamp(zoom*factor, 0.2, 3);
+    const wx = (cx - panX)/zoom, wy = (cy - panY)/zoom;
+    panX = cx - wx*newZoom; panY = cy - wy*newZoom; zoom = newZoom;
+    updateViewport();
+  }
+
+  function zoomFit(){
+    if(!state.nodes.length){ panX = 60; panY = 60; zoom = 1; updateViewport(); return; }
+    const b = bbox(40);
+    const r = svgRect();
+    zoom = clamp(Math.min(r.width/b.w, r.height/b.h, 1.5), 0.2, 3);
+    panX = (r.width - b.w*zoom)/2 - b.x*zoom;
+    panY = (r.height - b.h*zoom)/2 - b.y*zoom;
+    updateViewport();
+  }
+
+  function bbox(pad){
+    pad = pad||0;
+    let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+    for(const n of state.nodes){
+      minX=Math.min(minX,n.x); minY=Math.min(minY,n.y);
+      maxX=Math.max(maxX,n.x+n.w); maxY=Math.max(maxY,n.y+n.h);
+    }
+    return { x:minX-pad, y:minY-pad, w:(maxX-minX)+pad*2, h:(maxY-minY)+pad*2 };
+  }
+
+  // ---- Properties panel ----
+  function updatePanel(){
+    const body = $("#panel-body");
+    if(!selected){
+      body.innerHTML = '<p class="hint">Selecciona un nodo o una flecha para editar sus propiedades, o haz doble clic para escribir.</p>';
+      return;
+    }
+    if(selected.kind==="node"){
+      const n = nodeById(selected.id);
+      if(!n){ selected=null; return updatePanel(); }
+      const names = { terminator:"Inicio / Fin", process:"Proceso", decision:"Decisión", io:"Entrada / Salida", document:"Documento" };
+      body.innerHTML =
+        `<span class="badge">${names[n.type]||n.type}</span>`+
+        `<div class="field"><label>Texto</label><textarea id="p-text" rows="3">${escHtml(n.text||"")}</textarea></div>`+
+        `<div class="color-row">`+
+          `<div class="field"><label>Relleno</label><input type="color" id="p-fill" value="${rgb(n.fill)}"></div>`+
+          `<div class="field"><label>Borde</label><input type="color" id="p-stroke" value="${rgb(n.stroke)}"></div>`+
+        `</div>`+
+        `<button class="btn danger" id="p-del" style="justify-content:center">Eliminar nodo</button>`;
+      bindField("#p-text", "input", e => { n.text = e.target.value; drawCanvas(); });
+      bindField("#p-fill", "input", e => { n.fill = e.target.value; drawCanvas(); });
+      bindField("#p-stroke", "input", e => { n.stroke = e.target.value; drawCanvas(); });
+      $("#p-del").addEventListener("click", deleteSelected);
+    } else {
+      const e = edgeById(selected.id);
+      if(!e){ selected=null; return updatePanel(); }
+      body.innerHTML =
+        `<span class="badge">Conexión</span>`+
+        `<div class="field"><label>Etiqueta</label><input type="text" id="p-label" value="${escHtml(e.label||"")}" placeholder="p. ej. Sí / No"></div>`+
+        `<button class="btn danger" id="p-del" style="justify-content:center">Eliminar conexión</button>`;
+      bindField("#p-label", "input", ev => { e.label = ev.target.value; drawCanvas(); });
+      $("#p-del").addEventListener("click", deleteSelected);
+    }
+  }
+
+  function bindField(sel, evt, handler){
+    const node = $(sel);
+    node.addEventListener("focus", () => { panelSnapshot = serialize(); });
+    node.addEventListener("change", () => { if(panelSnapshot){ pushUndo(panelSnapshot); panelSnapshot = null; updateButtons(); } });
+    node.addEventListener(evt, handler);
+  }
+
+  // Normalise any CSS colour to #rrggbb for <input type=color>
+  function rgb(c){
+    if(/^#[0-9a-f]{6}$/i.test(c)) return c;
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.fillStyle = "#000000"; ctx.fillStyle = c;
+    return /^#[0-9a-f]{6}$/i.test(ctx.fillStyle) ? ctx.fillStyle : "#000000";
+  }
+
+  // ---- Export ----
+  const EXPORT_CSS =
+    ".label{font:14px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;fill:#0f172a}"+
+    ".edge-line{stroke:#475569;stroke-width:2;fill:none}"+
+    ".edge-label{font:12px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;fill:#0f172a}"+
+    ".edge-label-bg{fill:#fff;stroke:#e2e8f0}";
+
+  function buildExportSVG(){
+    if(!state.nodes.length) return null;
+    const b = bbox(30);
+    const out = el("svg", { xmlns:SVGNS, width:b.w, height:b.h, viewBox:`${b.x} ${b.y} ${b.w} ${b.h}` });
+    const defs = el("defs");
+    const m = el("marker", { id:"arrow", viewBox:"0 0 10 10", refX:9, refY:5, markerWidth:7, markerHeight:7, orient:"auto-start-reverse" });
+    m.appendChild(el("path", { d:"M0,0 L10,5 L0,10 z", fill:"#475569" }));
+    defs.appendChild(m);
+    out.appendChild(defs);
+    out.appendChild(el("style", null, EXPORT_CSS));
+    out.appendChild(el("rect", { x:b.x, y:b.y, width:b.w, height:b.h, fill:"#ffffff" }));
+    const eL = el("g"), nL = el("g");
+    for(const e of state.edges){ const g = edgeGroup(e, {forExport:true}); if(g) eL.appendChild(g); }
+    for(const n of state.nodes) nL.appendChild(nodeGroup(n, {forExport:true}));
+    out.appendChild(eL); out.appendChild(nL);
+    return { svg:out, w:b.w, h:b.h };
+  }
+
+  function exportSVG(){
+    const ex = buildExportSVG();
+    if(!ex){ showStatus("Agrega elementos primero"); return; }
+    const xml = new XMLSerializer().serializeToString(ex.svg);
+    downloadBlob("diagrama.svg", new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n'+xml], {type:"image/svg+xml"}));
+    showStatus("SVG exportado");
+  }
+
+  function exportPNG(){
+    const ex = buildExportSVG();
+    if(!ex){ showStatus("Agrega elementos primero"); return; }
+    const xml = new XMLSerializer().serializeToString(ex.svg);
+    const url = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(xml)));
+    const img = new Image();
+    img.onload = () => {
+      const scale = 2;
+      const cv = document.createElement("canvas");
+      cv.width = Math.ceil(ex.w*scale); cv.height = Math.ceil(ex.h*scale);
+      const ctx = cv.getContext("2d");
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0,0,cv.width,cv.height);
+      ctx.setTransform(scale,0,0,scale,0,0);
+      ctx.drawImage(img, 0, 0);
+      cv.toBlob(b => { downloadBlob("diagrama.png", b); showStatus("PNG exportado"); });
+    };
+    img.onerror = () => showStatus("No se pudo exportar el PNG");
+    img.src = url;
+  }
+
+  function downloadBlob(name, blob){
+    const a = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  // ---- Status toast ----
+  let statusTimer = null;
+  function showStatus(msg){
+    const s = $("#status"); s.textContent = msg; s.classList.add("show");
+    clearTimeout(statusTimer); statusTimer = setTimeout(() => s.classList.remove("show"), 1800);
+  }
+
+  // ---- Toolbar wiring ----
+  document.querySelectorAll(".shape-btn").forEach(b =>
+    b.addEventListener("click", () => addNode(b.dataset.shape)));
+
+  $("#btn-undo").addEventListener("click", undo);
+  $("#btn-redo").addEventListener("click", redo);
+  $("#btn-delete").addEventListener("click", deleteSelected);
+  $("#btn-snap").addEventListener("click", () => {
+    snapEnabled = !snapEnabled;
+    $("#btn-snap").classList.toggle("active", snapEnabled);
+    showStatus(snapEnabled ? "Ajuste a cuadrícula activado" : "Ajuste a cuadrícula desactivado");
+  });
+  $("#btn-export-png").addEventListener("click", exportPNG);
+  $("#btn-export-svg").addEventListener("click", exportSVG);
+  $("#btn-export-json").addEventListener("click", () => {
+    downloadBlob("diagrama.json", new Blob([serialize()], {type:"application/json"}));
+    showStatus("Archivo .json guardado");
+  });
+  $("#btn-import-json").addEventListener("click", () => $("#file-input").click());
+  $("#file-input").addEventListener("change", ev => {
+    const f = ev.target.files[0]; if(!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const snapshot = serialize();
+        deserialize(rd.result);
+        selected = null;
+        pushUndo(snapshot);
+        render(); zoomFit();
+        showStatus("Diagrama importado");
+      } catch(e){ showStatus("Archivo no válido"); }
+    };
+    rd.readAsText(f); ev.target.value = "";
+  });
+  $("#btn-clear").addEventListener("click", () => {
+    if(!state.nodes.length && !state.edges.length) return;
+    if(!confirm("¿Borrar todo el diagrama?")) return;
+    const snapshot = serialize();
+    state.nodes = []; state.edges = []; selected = null;
+    commit(snapshot);
+    showStatus("Lienzo limpiado");
+  });
+
+  $("#btn-zoom-in").addEventListener("click", () => zoomBy(1.2));
+  $("#btn-zoom-out").addEventListener("click", () => zoomBy(1/1.2));
+  $("#btn-zoom-fit").addEventListener("click", zoomFit);
+
+  // ---- Keyboard ----
+  window.addEventListener("keydown", e => {
+    const tag = (e.target.tagName||"").toLowerCase();
+    if(tag==="input" || tag==="textarea") return;
+    const mod = e.ctrlKey || e.metaKey;
+    if(e.key==="Delete" || e.key==="Backspace"){ e.preventDefault(); deleteSelected(); }
+    else if(mod && e.key.toLowerCase()==="z" && !e.shiftKey){ e.preventDefault(); undo(); }
+    else if(mod && (e.key.toLowerCase()==="y" || (e.key.toLowerCase()==="z" && e.shiftKey))){ e.preventDefault(); redo(); }
+    else if(mod && e.key.toLowerCase()==="s"){ e.preventDefault(); saveNow(); }
+    else if(e.key==="Escape"){
+      if(op && op.type==="connect"){ overlayLayer.replaceChildren(); tempLine=null; highlightDrop(null); }
+      op = null; selected = null; render();
+    }
+  });
+
+  window.addEventListener("resize", updateViewport);
+
+  // ---- Starter example ----
+  function loadExample(){
+    const mk = (type,x,y,text) => { const d=SHAPES[type]; return { id:uid(), type, x, y, w:d.dw, h:d.dh, text, fill:d.fill, stroke:d.stroke }; };
+    const a = mk("terminator", 240, 40, "Inicio");
+    const b = mk("io", 235, 160, "Leer datos");
+    const c = mk("decision", 230, 290, "¿Dato válido?");
+    const d = mk("process", 240, 460, "Procesar dato");
+    const f = mk("terminator", 240, 590, "Fin");
+    state.nodes = [a,b,c,d,f];
+    state.edges = [
+      { id:uid(), from:a.id, to:b.id, label:"" },
+      { id:uid(), from:b.id, to:c.id, label:"" },
+      { id:uid(), from:c.id, to:d.id, label:"Sí" },
+      { id:uid(), from:d.id, to:f.id, label:"" },
+      { id:uid(), from:c.id, to:b.id, label:"No" },
+    ];
+  }
+
+  // ---- Init ----
+  function init(){
+    let loaded = false;
+    try {
+      const saved = localStorage.getItem(LS_KEY);
+      if(saved){ deserialize(saved); loaded = state.nodes.length>0; }
+    } catch(e){}
+    if(!loaded) loadExample();
+    updateViewport();
+    render();
+    zoomFit();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
